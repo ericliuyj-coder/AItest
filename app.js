@@ -222,38 +222,62 @@
   }
 
   // -------------------------
-  // 載入課程清單與學生名單
+  // 載入課程清單與學生名單（優先讀取專案 Excel，亦支援 Google 試算表）
   // -------------------------
   async function loadCourses({ preferDemo = false } = {}) {
     hideBanner();
     setLoading(true, '正在載入課程清單…');
 
     let courses = [];
-    let loadedFromSheet = false;
+    let courseSourceBanner = false;
 
     if (!preferDemo && state.courseSheetId) {
       try {
-        courses = await window.SheetsLoader.loadCourseList(state.courseSheetId, CONFIG);
-        loadedFromSheet = true;
-      } catch (err) {
-        courses = CONFIG.fallbackCourses || [];
-        showBanner(
-          'warning',
-          `無法讀取課程清單試算表（${escapeHtml(err.message)}）。目前已改用內建課程清單。`,
-          [
-            { label: '設定試算表 ID', onClick: openSettingsModal },
-            { label: '重試連線', onClick: () => loadCourses() }
-          ]
-        );
+        const sheetCourses = await window.SheetsLoader.loadCourseList(state.courseSheetId, CONFIG);
+        courses = sheetCourses.map((c) => ({
+          ...c,
+          excelFile: `./${encodeURIComponent(c.name)}.xlsx`
+        }));
+      } catch (sheetErr) {
+        // Google 試算表失敗時，嘗試退回專案內 Excel
+        try {
+          courses = await window.XlsxLoader.loadCourseListFromXlsx(
+            CONFIG.localCourseListXlsx || './課堂抽籤課程清單.xlsx',
+            CONFIG
+          );
+          courseSourceBanner = true;
+          showBanner(
+            'warning',
+            `無法讀取課程清單 Google 試算表（${escapeHtml(
+              sheetErr.message
+            )}），已自動改讀專案內的 <code>課堂抽籤課程清單.xlsx</code>。`,
+            [
+              { label: '設定試算表 ID', onClick: openSettingsModal },
+              { label: '重試連線', onClick: () => loadCourses() }
+            ]
+          );
+        } catch (_) {
+          courses = CONFIG.fallbackCourses || [];
+          courseSourceBanner = true;
+          showBanner(
+            'warning',
+            `無法讀取課程清單試算表（${escapeHtml(sheetErr.message)}），目前已改用內建課程清單。`,
+            [
+              { label: '設定試算表 ID', onClick: openSettingsModal },
+              { label: '重試連線', onClick: () => loadCourses() }
+            ]
+          );
+        }
       }
     } else {
-      courses = CONFIG.fallbackCourses || [];
-      if (!state.courseSheetId) {
-        showBanner(
-          'warning',
-          '尚未設定「課程清單」Google 試算表 ID，目前顯示預設課程清單。請點擊「資料來源」貼上試算表網址／ID。',
-          [{ label: '立即設定', onClick: openSettingsModal }]
+      // 未指定 Google 試算表 ID 時，自動讀取專案內 課堂抽籤課程清單.xlsx
+      try {
+        courses = await window.XlsxLoader.loadCourseListFromXlsx(
+          CONFIG.localCourseListXlsx || './課堂抽籤課程清單.xlsx',
+          CONFIG
         );
+      } catch (_) {
+        courses = CONFIG.fallbackCourses || [];
       }
     }
 
@@ -272,7 +296,7 @@
       els.courseSelect.value = String(initialIndex);
       await selectCourse(courses[initialIndex], {
         forceDemo: preferDemo,
-        preserveBanner: !loadedFromSheet
+        preserveBanner: courseSourceBanner
       });
     } else {
       setLoading(false);
@@ -301,6 +325,17 @@
     });
   }
 
+  function applyLoadedStudents(course, students, sourceLabel) {
+    state.allStudents = students;
+    const validSet = new Set(students);
+    state.drawnRecords = state.drawnRecords.filter((r) => validSet.has(r.name));
+    saveDrawnRecords(course, state.drawnRecords);
+
+    els.recordsCourseMeta.textContent = `目前課程：${course.name}（來源：${sourceLabel}）`;
+    setLoading(false);
+    renderAll();
+  }
+
   async function selectCourse(course, { forceDemo = false, preserveBanner = false } = {}) {
     if (!course) return;
     if (wheel.isSpinning) return;
@@ -327,57 +362,71 @@
       return;
     }
 
-    // 若該課程尚未設定 File_id
-    if (!course.fileId) {
-      state.allStudents = [];
-      renderAll();
-      showBanner(
-        'warning',
-        `課程「<strong>${escapeHtml(course.name)}</strong>」在課程清單中尚未填寫 <code>File_id</code>，無法載入學生名單。`,
-        [
-          {
-            label: '使用範例名單體驗轉盤',
-            onClick: () => loadDemoStudentsForCourse(course)
-          },
-          { label: '設定資料來源', onClick: openSettingsModal }
-        ]
-      );
-      return;
-    }
-
-    // 從 Google 試算表載入學生名單（分頁 id_pass，欄位 name）
     setLoading(true, `正在載入「${course.name}」學生名單…`);
-    try {
-      const students = await window.SheetsLoader.loadStudentList(course.fileId, CONFIG);
-      state.allStudents = students;
-      // 保留仍存在於名單中的本週紀錄
-      const validSet = new Set(students);
-      state.drawnRecords = state.drawnRecords.filter((r) => validSet.has(r.name));
-      saveDrawnRecords(course, state.drawnRecords);
 
-      setLoading(false);
-      renderAll();
-    } catch (err) {
-      setLoading(false);
-      state.allStudents = [];
-      renderAll();
-      showBanner(
-        'error',
-        `無法載入「<strong>${escapeHtml(course.name)}</strong>」的 Google 試算表（File_id: <code>${escapeHtml(
-          course.fileId
-        )}</code>）：${escapeHtml(err.message)}`,
-        [
-          {
-            label: '改用範例名單測試',
-            onClick: () => loadDemoStudentsForCourse(course)
-          },
-          {
-            label: '重試載入',
-            onClick: () => selectCourse(course)
-          }
-        ]
-      );
+    const excelPath = course.excelFile || `./${encodeURIComponent(course.name)}.xlsx`;
+
+    // 1. 優先嘗試讀取專案內的班級 Excel（<課程名稱>.xlsx，分頁 id_pass，欄位 name）
+    if (window.XlsxLoader) {
+      try {
+        const students = await window.XlsxLoader.loadStudentListFromXlsx(excelPath, CONFIG);
+        applyLoadedStudents(course, students, `${course.name}.xlsx`);
+        return;
+      } catch (xlsxErr) {
+        // 若檔案不存在 (404) 則靜默繼續嘗試 Google 試算表；若是格式錯誤則記錄原因
+        if (xlsxErr && xlsxErr.status !== 404) {
+          console.warn('讀取專案 Excel 失敗，改嘗試 Google 試算表：', xlsxErr);
+        }
+      }
     }
+
+    // 2. 嘗試依 File_id 讀取 Google 試算表（分頁 id_pass，欄位 name）
+    if (course.fileId) {
+      try {
+        const students = await window.SheetsLoader.loadStudentList(course.fileId, CONFIG);
+        applyLoadedStudents(course, students, 'Google 試算表');
+        return;
+      } catch (sheetErr) {
+        setLoading(false);
+        state.allStudents = [];
+        renderAll();
+        showBanner(
+          'error',
+          `找不到專案內 <code>${escapeHtml(course.name)}.xlsx</code>，且無法載入 Google 試算表（File_id: <code>${escapeHtml(
+            course.fileId
+          )}</code>）：${escapeHtml(sheetErr.message)}`,
+          [
+            {
+              label: '改用範例名單測試',
+              onClick: () => loadDemoStudentsForCourse(course)
+            },
+            {
+              label: '重試載入',
+              onClick: () => selectCourse(course)
+            }
+          ]
+        );
+        return;
+      }
+    }
+
+    // 3. 專案內無同名 Excel 且課程清單未填 File_id
+    setLoading(false);
+    state.allStudents = [];
+    renderAll();
+    showBanner(
+      'warning',
+      `課程「<strong>${escapeHtml(course.name)}</strong>」尚未上傳 <code>${escapeHtml(
+        course.name
+      )}.xlsx</code>，且尚未填寫 <code>File_id</code>。`,
+      [
+        {
+          label: '使用範例名單體驗轉盤',
+          onClick: () => loadDemoStudentsForCourse(course)
+        },
+        { label: '設定資料來源', onClick: openSettingsModal }
+      ]
+    );
   }
 
   function loadDemoStudentsForCourse(course) {
@@ -395,12 +444,15 @@
     state.drawnRecords = state.drawnRecords.filter((r) => validSet.has(r.name));
     saveDrawnRecords(course, state.drawnRecords);
 
+    els.recordsCourseMeta.textContent = `目前課程：${course.name}（範例測試名單）`;
     setLoading(false);
     showBanner(
       'demo',
       `目前以「<strong>範例學生名單</strong>」展示課程「${escapeHtml(
         course.name
-      )}」的轉盤功能（本週紀錄仍會依課程獨立保存）。待 Google 試算表開放「知道連結的任何人皆可檢視」後，點擊「重整名單」即可讀取真實名單。`,
+      )}」的轉盤功能（本週紀錄仍會依課程獨立保存）。若已上傳 <code>${escapeHtml(
+        course.name
+      )}.xlsx</code> 或開放 Google 試算表權限，點擊「重整名單」即可讀取真實名單。`,
       [
         { label: '設定試算表 ID', onClick: openSettingsModal },
         { label: '重整真實名單', onClick: () => selectCourse(course) }
@@ -680,11 +732,7 @@
 
     els.reloadBtn.addEventListener('click', () => {
       if (wheel.isSpinning) return;
-      if (state.courseSheetId) {
-        loadCourses();
-      } else if (state.activeCourse) {
-        selectCourse(state.activeCourse);
-      }
+      loadCourses();
     });
 
     els.muteBtn.addEventListener('click', () => {

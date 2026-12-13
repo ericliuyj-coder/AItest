@@ -215,11 +215,10 @@
         </div>
 
         <div class="settings-checklist">
-          <strong>試算表格式需求檢查：</strong>
+          <strong>資料來源讀取順序與格式說明：</strong>
           <ul>
-            <li>課程清單試算表：分頁 <code>工作表1</code>，欄位標題 <code>課程名稱</code>、<code>File_id</code></li>
-            <li>各課程學生名單試算表（ID 為 <code>File_id</code>）：分頁 <code>id_pass</code>，姓名欄位標題 <code>name</code></li>
-            <li>共用權限：皆須設為「<strong>知道連結的任何人 → 檢視者</strong>」</li>
+            <li><strong>優先讀取專案 Excel</strong>：自動讀取 <code>課堂抽籤課程清單.xlsx</code>（分頁 <code>工作表1</code>）與各課程同名檔 <code>&lt;課程名稱&gt;.xlsx</code>（分頁 <code>id_pass</code>、欄位 <code>name</code>）</li>
+            <li><strong>Google 試算表串接</strong>：若上方有填入課程清單試算表 ID，或專案內尚無該課程 <code>.xlsx</code>，則改依 <code>File_id</code> 讀取 Google 試算表（權限須設為「<strong>知道連結的任何人 → 檢視者</strong>」）</li>
           </ul>
         </div>
 
@@ -234,6 +233,7 @@
   </div>
 
   <script src="./config.js"></script>
+  <script src="./js/xlsx.js"></script>
   <script src="./js/sheets.js"></script>
   <script src="./js/audio.js"></script>
   <script src="./js/confetti.js"></script>
