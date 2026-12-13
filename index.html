@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>課堂隨機抽籤轉盤 | Google 試算表連動</title>
+  <meta
+    name="description"
+    content="專為課堂互動設計的隨機抽籤大轉盤：支援 Google 試算表課程與學生名單載入、5 秒緩慢減速音效、彩帶特效，以及各課程獨立的本週不重複紀錄。"
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23242D3C'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23F3CF7A' stroke-width='2.4'/%3E%3Cpath d='M16 6v10l7 4M16 16l-7 4' stroke='%23F3CF7A' stroke-width='2.2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23C84B31'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- 全螢幕彩帶特效畫布 -->
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- 頂部控制列 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 3v9l6.36 3.67"></path>
+            <path d="M12 12L5.64 15.67"></path>
+            <circle cx="12" cy="12" r="2.2" fill="currentColor"></circle>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>課堂隨機抽籤轉盤</h1>
+          <p class="brand-sub" id="week-badge">載入週次中…</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="course-select-wrap">
+          <label for="course-select">課程／班級</label>
+          <select id="course-select" aria-label="選擇課程或班級">
+            <option value="">載入課程清單中…</option>
+          </select>
+        </div>
+
+        <button type="button" id="reload-btn" class="icon-btn" title="重新從 Google 試算表載入名單">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+            <path d="M16 16h5v5"></path>
+          </svg>
+          <span>重整名單</span>
+        </button>
+
+        <button type="button" id="mute-btn" class="icon-btn" aria-pressed="false" title="切換音效開關">
+          <span id="mute-icon" aria-hidden="true">🔊</span>
+          <span id="mute-label">音效開</span>
+        </button>
+
+        <button type="button" id="settings-btn" class="icon-btn" title="設定課程清單 Google 試算表 ID">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>資料來源</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 狀態提示條 -->
+  <section id="status-banner" class="status-banner" hidden aria-live="polite">
+    <div id="status-banner-card" class="banner-card">
+      <div id="status-banner-text"></div>
+      <div id="status-banner-actions" class="banner-actions"></div>
+    </div>
+  </section>
+
+  <!-- 主要內容區 -->
+  <main class="workspace">
+    <!-- 左側：轉盤主舞台 -->
+    <section class="stage-card" aria-label="抽籤轉盤區">
+      <div class="stage-header">
+        <h2 class="course-heading" id="active-course-title">請選擇課程</h2>
+        <div class="pool-counter">
+          <span>待抽人數</span>
+          <strong id="remaining-counter">0 / 0</strong>
+        </div>
+      </div>
+
+      <div class="wheel-wrapper">
+        <!-- 12 點鐘方向彈性指針 -->
+        <div id="wheel-pointer" class="wheel-pointer" aria-hidden="true">
+          <svg width="38" height="48" viewBox="0 0 38 48" fill="none">
+            <path d="M19 46L5 15C3.2 10.8 6.3 6 10.9 6H27.1C31.7 6 34.8 10.8 33 15L19 46Z" fill="#C84B31" stroke="#FFFDF9" stroke-width="3" stroke-linejoin="round"/>
+            <circle cx="19" cy="14" r="5" fill="#F3CF7A" stroke="#7A520D" stroke-width="1.5"/>
+          </svg>
+        </div>
+
+        <canvas id="wheel-canvas" aria-label="學生抽籤大轉盤"></canvas>
+
+        <button type="button" id="hub-spin-btn" class="wheel-hub-btn" aria-label="開始抽籤">
+          抽籤
+        </button>
+      </div>
+
+      <div class="stage-actions">
+        <button type="button" id="spin-btn" class="btn btn-primary">
+          開始抽籤（5 秒）
+        </button>
+      </div>
+      <p class="shortcut-hint">提示：按鍵盤 <kbd>Space</kbd> 也能快速開始抽籤</p>
+
+      <div id="stage-loading" class="stage-loading" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <span id="stage-loading-text">正在從 Google 試算表載入學生名單…</span>
+      </div>
+    </section>
+
+    <!-- 右側：本週抽籤紀錄與名單管理 -->
+    <aside class="records-card" aria-label="本週已抽名單管理">
+      <div class="records-header">
+        <div>
+          <h2>本週抽籤紀錄</h2>
+          <p class="records-meta" id="records-course-meta">各課程獨立記錄，每週一自動重啟新週期</p>
+        </div>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-box">
+          <span class="stat-value" id="stat-total">0</span>
+          <span class="stat-label">全班人數</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-value is-teal" id="stat-remaining">0</span>
+          <span class="stat-label">尚未抽過</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-value is-accent" id="stat-drawn">0</span>
+          <span class="stat-label">本週已抽</span>
+        </div>
+      </div>
+
+      <div class="panel-tabs" role="tablist">
+        <button type="button" id="tab-drawn" class="tab-btn is-active" role="tab" aria-selected="true">
+          本週已抽名單
+        </button>
+        <button type="button" id="tab-remaining" class="tab-btn" role="tab" aria-selected="false">
+          尚未抽中名單
+        </button>
+      </div>
+
+      <div id="panel-drawn" role="tabpanel" aria-labelledby="tab-drawn">
+        <ul id="drawn-list" class="student-list"></ul>
+        <div id="drawn-empty" class="empty-state">本週尚未抽出任何同學</div>
+      </div>
+
+      <div id="panel-remaining" role="tabpanel" aria-labelledby="tab-remaining" hidden>
+        <div id="remaining-chips" class="remaining-chips"></div>
+        <div id="remaining-empty" class="empty-state" hidden>本週所有同學都已抽過！</div>
+      </div>
+
+      <div class="records-footer">
+        <button type="button" id="reset-week-btn" class="btn btn-danger-ghost">
+          重置本週名單
+        </button>
+        <p class="isolation-note">重置僅影響目前所選課程，不會清除其他課程的本週紀錄。</p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 中獎揭曉視窗 -->
+  <div id="winner-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="winner-name">
+    <div class="modal-dialog winner-dialog">
+      <div class="winner-kicker" id="winner-order-label">本週第 1 位中獎同學</div>
+      <h2 class="winner-name" id="winner-name">同學姓名</h2>
+      <p class="winner-course" id="winner-course"></p>
+      <div class="winner-actions">
+        <button type="button" id="winner-confirm-btn" class="btn btn-primary">
+          確認並移出轉盤
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 資料來源設定視窗 -->
+  <div id="settings-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 id="settings-title">Google 試算表資料來源設定</h3>
+        <button type="button" id="settings-close-btn" class="close-btn" aria-label="關閉設定視窗">&times;</button>
+      </div>
+
+      <form id="settings-form">
+        <div class="field-group">
+          <label for="sheet-id-input">課程清單 Google 試算表 ID（或完整網址）</label>
+          <input
+            type="text"
+            id="sheet-id-input"
+            placeholder="例如：1AbCdEfGhIjKlMnOpQrStUvWxYz 或貼上試算表網址"
+            autocomplete="off"
+          />
+          <p class="field-help">
+            設定會儲存在瀏覽器中；也可直接在網址加上 <code>?sheetId=你的ID</code> 或修改儲存庫內的 <code>config.js</code>。
+          </p>
+        </div>
+
+        <div class="settings-checklist">
+          <strong>試算表格式需求檢查：</strong>
+          <ul>
+            <li>課程清單試算表：分頁 <code>工作表1</code>，欄位標題 <code>課程名稱</code>、<code>File_id</code></li>
+            <li>各課程學生名單試算表（ID 為 <code>File_id</code>）：分頁 <code>id_pass</code>，姓名欄位標題 <code>name</code></li>
+            <li>共用權限：皆須設為「<strong>知道連結的任何人 → 檢視者</strong>」</li>
+          </ul>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" id="use-demo-btn" class="btn btn-secondary">使用範例名單測試</button>
+          <button type="submit" class="btn btn-primary" style="padding: 10px 22px; border-radius: 10px; font-size: 0.92rem;">
+            儲存並載入
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./js/sheets.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/confetti.js"></script>
+  <script src="./js/wheel.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
